@@ -27,6 +27,8 @@ public class Job {
     private String output;
 
     private Integer exitCode;
+    
+    private int retryCount;
 
     private Instant updatedAt;
 }

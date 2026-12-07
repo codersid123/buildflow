@@ -5,12 +5,14 @@ import java.time.Instant;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import com.buildflow.worker.cache.JobStatusCache;
+import com.buildflow.worker.messaging.JobMessagePublisher;
 import com.buildflow.worker.model.Job;
 import com.buildflow.worker.model.JobStatus;
 import com.buildflow.worker.repository.JobRepository;
-import com.buildflow.worker.cache.JobStatusCache;
 
 @Service
 public class JobExecutionService {
@@ -20,11 +22,19 @@ public class JobExecutionService {
     private final JobRepository jobRepository;
     private final CommandRunner commandRunner;
     private final JobStatusCache jobStatusCache;
+    private final JobMessagePublisher jobMessagePublisher;
+    private final int maxRetries;
 
-    public JobExecutionService(JobRepository jobRepository, CommandRunner commandRunner, JobStatusCache jobStatusCache) {
+    public JobExecutionService(JobRepository jobRepository,
+                               CommandRunner commandRunner,
+                               JobStatusCache jobStatusCache,
+                               JobMessagePublisher jobMessagePublisher,
+                               @Value("${worker.max-retries:3}") int maxRetries) {
         this.jobRepository = jobRepository;
         this.commandRunner = commandRunner;
         this.jobStatusCache = jobStatusCache;
+        this.jobMessagePublisher = jobMessagePublisher;
+        this.maxRetries = maxRetries;
     }
 
     public void execute(Long jobId) {
@@ -40,32 +50,47 @@ public class JobExecutionService {
             log.info("Job {} is {} (not PENDING), skipping", jobId, job.getStatus());
             return;
         }
-        log.info("Job {} RUNNING: {}", jobId, job.getCommand());
+        log.info("Job {} RUNNING (attempt {}): {}", jobId, job.getRetryCount() + 1, job.getCommand());
         jobStatusCache.putStatus(jobId, JobStatus.RUNNING);
 
         // 2. Run the command
-        JobStatus finalStatus;
+        boolean succeeded;
         String output;
         Integer exitCode;
         try {
             CommandRunner.Result result = commandRunner.run(job.getCommand());
-            finalStatus = (result.exitCode() == 0) ? JobStatus.SUCCESS : JobStatus.FAILED;
+            succeeded = (result.exitCode() == 0);
             output = result.output();
             exitCode = result.exitCode();
         } catch (IOException e) {
-            finalStatus = JobStatus.FAILED;
+            succeeded = false;
             output = "[buildflow] Could not start command: " + e.getMessage();
             exitCode = null;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            finalStatus = JobStatus.FAILED;
+            succeeded = false;
             output = "[buildflow] Worker was interrupted";
             exitCode = null;
         }
 
-        // 3. Save the result
-        jobRepository.finish(jobId, finalStatus, output, exitCode, Instant.now());
-        jobStatusCache.putStatus(jobId, finalStatus);
-        log.info("Job {} {} (exit code {})", jobId, finalStatus, exitCode);
+        // 3. Decide what happens next
+        if (succeeded) {
+            jobRepository.finish(jobId, JobStatus.SUCCESS, output, exitCode, Instant.now());
+            jobStatusCache.putStatus(jobId, JobStatus.SUCCESS);
+            log.info("Job {} SUCCESS", jobId);
+
+        } else if (job.getRetryCount() < maxRetries) {
+            jobRepository.scheduleRetry(jobId, JobStatus.PENDING, output, exitCode, Instant.now());
+            jobStatusCache.putStatus(jobId, JobStatus.PENDING);
+            jobMessagePublisher.sendToRetry(jobId);
+            log.warn("Job {} failed (exit code {}), retry {}/{} scheduled",
+                    jobId, exitCode, job.getRetryCount() + 1, maxRetries);
+
+        } else {
+            jobRepository.finish(jobId, JobStatus.FAILED, output, exitCode, Instant.now());
+            jobStatusCache.putStatus(jobId, JobStatus.FAILED);
+            jobMessagePublisher.sendToDeadLetter(jobId);
+            log.error("Job {} FAILED after {} retries, sent to dead-letter queue", jobId, maxRetries);
+        }
     }
 }

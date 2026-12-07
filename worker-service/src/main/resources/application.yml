@@ -1,6 +1,8 @@
 worker:
   job-timeout-seconds: 600
   max-output-chars: 65536
+  max-retries: 3
+  retry-delay-ms: 10000
 spring:
   application:
     name: worker-service
