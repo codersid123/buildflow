@@ -7,6 +7,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.ColumnDefault;
 
 @Entity
 @Table(name = "jobs")
@@ -41,6 +42,10 @@ public class Job {
     private String output;
 
     private Integer exitCode;
+
+    @ColumnDefault("0")
+    @Column(nullable = false)
+    private int retryCount;
 
     public Job(String repoUrl, String branch, String command, User owner) {
         this.repoUrl = repoUrl;

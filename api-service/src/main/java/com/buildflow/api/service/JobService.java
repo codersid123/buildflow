@@ -24,9 +24,6 @@ public class JobService {
     private final JobRepository jobRepository;
     private final UserRepository userRepository;
     private final ApplicationEventPublisher eventPublisher;
-    private final JobRepository jobRepository;
-    private final UserRepository userRepository;
-    private final ApplicationEventPublisher eventPublisher;
     private final JobStatusCache jobStatusCache;
 
     public JobService(JobRepository jobRepository, 

@@ -19,8 +19,6 @@ public class JobExecutionService {
 
     private final JobRepository jobRepository;
     private final CommandRunner commandRunner;
-    private final JobRepository jobRepository;
-    private final CommandRunner commandRunner;
     private final JobStatusCache jobStatusCache;
 
     public JobExecutionService(JobRepository jobRepository, CommandRunner commandRunner, JobStatusCache jobStatusCache) {
