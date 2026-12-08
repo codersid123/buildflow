@@ -46,6 +46,8 @@ public class Job {
     @ColumnDefault("0")
     @Column(nullable = false)
     private int retryCount;
+    
+    private String workerId;
 
     public Job(String repoUrl, String branch, String command, User owner) {
         this.repoUrl = repoUrl;

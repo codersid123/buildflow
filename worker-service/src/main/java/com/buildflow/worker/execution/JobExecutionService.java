@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import com.buildflow.worker.cache.JobStatusCache;
+import com.buildflow.worker.heartbeat.WorkerIdentity;
 import com.buildflow.worker.messaging.JobMessagePublisher;
 import com.buildflow.worker.model.Job;
 import com.buildflow.worker.model.JobStatus;
@@ -19,21 +20,24 @@ public class JobExecutionService {
 
     private static final Logger log = LoggerFactory.getLogger(JobExecutionService.class);
 
-    private final JobRepository jobRepository;
+        private final JobRepository jobRepository;
     private final CommandRunner commandRunner;
     private final JobStatusCache jobStatusCache;
     private final JobMessagePublisher jobMessagePublisher;
+    private final WorkerIdentity workerIdentity;
     private final int maxRetries;
 
     public JobExecutionService(JobRepository jobRepository,
                                CommandRunner commandRunner,
                                JobStatusCache jobStatusCache,
                                JobMessagePublisher jobMessagePublisher,
+                               WorkerIdentity workerIdentity,
                                @Value("${worker.max-retries:3}") int maxRetries) {
         this.jobRepository = jobRepository;
         this.commandRunner = commandRunner;
         this.jobStatusCache = jobStatusCache;
         this.jobMessagePublisher = jobMessagePublisher;
+        this.workerIdentity = workerIdentity;
         this.maxRetries = maxRetries;
     }
 
@@ -45,7 +49,8 @@ public class JobExecutionService {
         }
 
         // 1. Claim: PENDING -> RUNNING
-        int claimed = jobRepository.claim(jobId, JobStatus.PENDING, JobStatus.RUNNING, Instant.now());
+                int claimed = jobRepository.claim(jobId, JobStatus.PENDING, JobStatus.RUNNING,
+                workerIdentity.getId(), Instant.now());
         if (claimed == 0) {
             log.info("Job {} is {} (not PENDING), skipping", jobId, job.getStatus());
             return;

@@ -13,17 +13,19 @@ import com.buildflow.worker.model.JobStatus;
 
 public interface JobRepository extends JpaRepository<Job, Long> {
 
-    // PENDING -> RUNNING, only if still PENDING. Returns 1 = we got it, 0 = someone else did.
+    // PENDING -> RUNNING, only if still PENDING, and record which worker took it.
+    // Returns 1 = we got it, 0 = someone else did.
     @Transactional
     @Modifying(clearAutomatically = true)
     @Query("""
             UPDATE Job j
-               SET j.status = :running, j.updatedAt = :now
+               SET j.status = :running, j.workerId = :workerId, j.updatedAt = :now
              WHERE j.id = :id AND j.status = :pending
             """)
     int claim(@Param("id") Long id,
               @Param("pending") JobStatus pending,
               @Param("running") JobStatus running,
+              @Param("workerId") String workerId,
               @Param("now") Instant now);
 
     // Save the final result.
