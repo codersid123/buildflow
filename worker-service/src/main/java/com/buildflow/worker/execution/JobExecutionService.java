@@ -72,10 +72,13 @@ public class JobExecutionService {
             output = "[buildflow] Could not start command: " + e.getMessage();
             exitCode = null;
         } catch (InterruptedException e) {
+            // Worker is shutting down: not the job's fault. Give it back without using a retry.
+            jobRepository.release(jobId, JobStatus.RUNNING, JobStatus.PENDING, Instant.now());
+            jobStatusCache.putStatus(jobId, JobStatus.PENDING);
+            log.warn("Worker shutting down, released job {} back to the queue", jobId);
             Thread.currentThread().interrupt();
-            succeeded = false;
-            output = "[buildflow] Worker was interrupted";
-            exitCode = null;
+            // Throwing makes Spring tell RabbitMQ "not done": the message goes back to job.queue
+            throw new IllegalStateException("Worker shutting down, job " + jobId + " released");
         }
 
         // 3. Decide what happens next

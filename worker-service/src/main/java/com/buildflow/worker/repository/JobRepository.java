@@ -57,4 +57,18 @@ public interface JobRepository extends JpaRepository<Job, Long> {
                       @Param("output") String output,
                       @Param("exitCode") Integer exitCode,
                       @Param("now") Instant now);
+        
+                      
+    /** Worker shutting down: RUNNING -> PENDING without using a retry. */
+    @Transactional
+    @Modifying(clearAutomatically = true)
+    @Query("""
+            UPDATE Job j
+               SET j.status = :pending, j.workerId = null, j.updatedAt = :now
+             WHERE j.id = :id AND j.status = :running
+            """)
+    int release(@Param("id") Long id,
+                @Param("running") JobStatus running,
+                @Param("pending") JobStatus pending,
+                @Param("now") Instant now);
 }
